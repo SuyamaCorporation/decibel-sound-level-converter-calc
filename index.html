@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>デシベル 音圧 レベル 換算 計算機</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+<div class="max-w-3xl mx-auto px-4 py-6">
+  <h1 class="text-2xl font-bold text-center text-cyan-400 mb-6">デシベル 音圧 レベル 換算 計算機</h1>
+
+  <div class="grid md:grid-cols-2 gap-6 mb-6">
+    <div class="bg-gray-800 rounded-xl p-5 border border-gray-700">
+      <h2 class="text-lg font-semibold text-cyan-300 mb-4">dB ↔ 音圧 (Pa) 換算</h2>
+      <div class="mb-3">
+        <label class="block text-sm text-gray-400 mb-1" for="inp-db">デシベル (dB)</label>
+        <input id="inp-db" type="number" step="any" placeholder="例: 60" class="w-full bg-gray-700 rounded px-3 py-2 text-white border border-gray-600 focus:border-cyan-500 focus:outline-none" aria-label="デシベル値を入力" oninput="calcFromDb()">
+      </div>
+      <div class="text-center text-gray-500 my-2 text-sm">↕ どちらか入力すると換算</div>
+      <div class="mb-3">
+        <label class="block text-sm text-gray-400 mb-1" for="inp-pa">音圧 (Pa)</label>
+        <input id="inp-pa" type="number" step="any" placeholder="例: 0.02" class="w-full bg-gray-700 rounded px-3 py-2 text-white border border-gray-600 focus:border-cyan-500 focus:outline-none" aria-label="音圧を入力" oninput="calcFromPa()">
+      </div>
+      <div id="conv-result" class="bg-gray-900 rounded-lg p-3 text-sm text-center hidden">
+        <div id="conv-main" class="text-xl font-bold text-cyan-300 mb-1"></div>
+        <div id="conv-sub" class="text-gray-400 text-xs"></div>
+      </div>
+      <p class="text-xs text-gray-500 mt-3">基準音圧 P₀ = 20 μPa　| 式: dB = 20 × log₁₀(P / P₀)</p>
+    </div>
+
+    <div class="bg-gray-800 rounded-xl p-5 border border-gray-700">
+      <h2 class="text-lg font-semibold text-cyan-300 mb-3">複数音源の合成 dB</h2>
+      <div id="source-list" class="space-y-2 mb-3"></div>
+      <button onclick="addSource()" class="w-full py-2 rounded bg-gray-700 hover:bg-gray-600 text-sm border border-dashed border-gray-500" aria-label="音源を追加">+ 音源を追加（最大8個）</button>
+      <div id="combined-result" class="mt-3 bg-gray-900 rounded-lg p-3 text-center hidden">
+        <div class="text-xs text-gray-400 mb-1">合成音圧レベル</div>
+        <div id="combined-val" class="text-3xl font-bold text-yellow-400"></div>
+        <div id="combined-desc" class="text-xs text-gray-500 mt-1"></div>
+      </div>
+      <p class="text-xs text-gray-500 mt-3">式: L = 10 × log₁₀(Σ 10^(Lᵢ/10))</p>
+    </div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6 mb-6">
+    <div class="bg-gray-800 rounded-xl p-5 border border-gray-700">
+      <h2 class="text-lg font-semibold text-cyan-300 mb-3">音量の目安</h2>
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-gray-400 text-xs border-b border-gray-700">
+            <th class="pb-1 text-left">環境</th>
+            <th class="pb-1 text-right">dB</th>
+          </tr>
+        </thead>
+        <tbody id="ref-table"></tbody>
+      </table>
+    </div>
+
+    <div class="bg-gray-800 rounded-xl p-5 border border-gray-700">
+      <h2 class="text-lg font-semibold text-cyan-300 mb-3">安全曝露時間（NIOSH基準）</h2>
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-gray-400 text-xs border-b border-gray-700">
+            <th class="pb-1 text-left">音圧レベル</th>
+            <th class="pb-1 text-right">最大安全時間</th>
+          </tr>
+        </thead>
+        <tbody id="safe-table"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const P0 = 20e-6;
+const REF = [
+  ['無音室（理論値）',0],['木の葉のそよぎ',10],['ささやき声',30],['静かな図書館',40],
+  ['普通の会話',60],['賑やかな事務所',70],['掃除機',75],['交通量の多い道路',85],
+  ['電車の中',90],['ライブコンサート',110],['飛行機のエンジン近く',120],['痛覚閾値',130],
+];
+const SAFE = [
+  [85,'8時間'],[88,'4時間'],[91,'2時間'],[94,'1時間'],
+  [97,'30分'],[100,'15分'],[103,'7.5分'],[106,'3.75分'],[109,'約2分'],[112,'約1分'],
+];
+
+function dbToPa(db) { return P0 * Math.pow(10, db / 20); }
+function paToDa(pa) { return 20 * Math.log10(pa / P0); }
+
+function levelLabel(db) {
+  if(db < 30) return '無音に近い';
+  if(db < 50) return '非常に静か';
+  if(db < 65) return '普通の会話レベル';
+  if(db < 80) return '騒々しい環境';
+  if(db < 100) return '聴力へのリスクあり';
+  return '危険レベル';
+}
+
+function calcFromDb() {
+  const db = parseFloat(document.getElementById('inp-db').value);
+  document.getElementById('inp-pa').value = '';
+  if(isNaN(db)) { document.getElementById('conv-result').classList.add('hidden'); return; }
+  const pa = dbToPa(db);
+  document.getElementById('conv-main').textContent = pa.toExponential(4) + ' Pa';
+  document.getElementById('conv-sub').textContent = levelLabel(db);
+  document.getElementById('conv-result').classList.remove('hidden');
+}
+
+function calcFromPa() {
+  const pa = parseFloat(document.getElementById('inp-pa').value);
+  document.getElementById('inp-db').value = '';
+  if(isNaN(pa) || pa <= 0) { document.getElementById('conv-result').classList.add('hidden'); return; }
+  const db = paToDa(pa);
+  document.getElementById('conv-main').textContent = db.toFixed(2) + ' dB';
+  document.getElementById('conv-sub').textContent = levelLabel(db);
+  document.getElementById('conv-result').classList.remove('hidden');
+}
+
+let sources = [60, 60];
+function renderSources() {
+  const list = document.getElementById('source-list');
+  list.innerHTML = '';
+  sources.forEach((v, i) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2';
+    row.innerHTML = '<span class="text-xs text-gray-400 w-16">音源 ' + (i+1) + '</span>' +
+      '<input type="number" step="any" value="' + esc(String(v)) + '" min="0" max="200" class="flex-1 bg-gray-700 rounded px-2 py-1 text-white text-sm border border-gray-600 focus:border-cyan-500 focus:outline-none" aria-label="音源' + (i+1) + 'のdB値" oninput="updateSource(' + i + ', this.value)">' +
+      '<span class="text-xs text-gray-400">dB</span>' +
+      (sources.length > 1 ? '<button onclick="removeSource(' + i + ')" class="text-red-400 hover:text-red-300 text-xs px-1" aria-label="音源' + (i+1) + 'を削除">✕</button>' : '');
+    list.appendChild(row);
+  });
+  calcCombined();
+}
+
+function updateSource(i, v) { sources[i] = parseFloat(v) || 0; calcCombined(); }
+function addSource() { if(sources.length >= 8) return; sources.push(60); renderSources(); }
+function removeSource(i) { sources.splice(i, 1); renderSources(); }
+
+function calcCombined() {
+  if(!sources.length) return;
+  const sum = sources.reduce((acc, db) => acc + Math.pow(10, db / 10), 0);
+  const total = 10 * Math.log10(sum);
+  document.getElementById('combined-val').textContent = total.toFixed(2) + ' dB';
+  document.getElementById('combined-desc').textContent = levelLabel(total) + '　|　' + sources.length + '音源の合成';
+  document.getElementById('combined-result').classList.remove('hidden');
+}
+
+const refTbody = document.getElementById('ref-table');
+REF.forEach(([label, db]) => {
+  const tr = document.createElement('tr');
+  const color = db >= 100 ? 'text-red-400' : db >= 80 ? 'text-orange-400' : db >= 60 ? 'text-yellow-400' : 'text-green-400';
+  tr.innerHTML = '<td class="py-0.5 text-gray-300">' + esc(label) + '</td><td class="py-0.5 text-right font-mono ' + color + '">' + db + '</td>';
+  refTbody.appendChild(tr);
+});
+
+const safeTbody = document.getElementById('safe-table');
+SAFE.forEach(([db, time]) => {
+  const tr = document.createElement('tr');
+  const color = db >= 100 ? 'text-red-400' : db >= 90 ? 'text-orange-400' : 'text-yellow-400';
+  tr.innerHTML = '<td class="py-0.5 ' + color + '">' + db + ' dB</td><td class="py-0.5 text-right text-gray-300">' + esc(time) + '</td>';
+  safeTbody.appendChild(tr);
+});
+
+renderSources();
+</script>
+</body>
+</html>
